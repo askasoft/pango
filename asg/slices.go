@@ -108,10 +108,13 @@ func First[T any](s []T, d ...T) (v T) {
 }
 
 // Last get last element of slice s.
-// returns zero value if slice is empty.
-func Last[T any](s []T) (v T) {
+// returns first value of `d...` if slice `s` is empty.
+// returns zero value if slice `s` and `d` is empty.
+func Last[T any](s []T, d ...T) (v T) {
 	if z := len(s); z > 0 {
 		v = s[z-1]
+	} else if len(d) > 0 {
+		v = d[0]
 	}
 	return
 }

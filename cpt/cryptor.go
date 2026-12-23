@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	ErrCipherBytesTooShort = errors.New("cipher bytes too short")
+	ErrCipherBytesTooShort = errors.New("cpt: cipher bytes too short")
 )
 
 // Encryptor concurrent safe encryptor

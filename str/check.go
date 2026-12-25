@@ -366,3 +366,91 @@ func HasMultibyte(s string) bool {
 	}
 	return false
 }
+
+func IsBase64Std(s string) bool {
+	return IsBase64(s, false, false)
+}
+
+func IsBase64URL(s string) bool {
+	return IsBase64(s, true, false)
+}
+
+// IsBase64 は文字列 s が妥当な Base64 であるかをメモリ確保なし（ゼロアロケーション）で判定します。
+// パディング('=')の有無は問わず許容し、パディングが付与されている場合は4の倍数長と個数の整合性を検証します。
+//   - urlsafe: true の場合は URLセーフ文字 ('-', '_')、false の場合は標準文字 ('+', '/') を許容します。
+//   - strict:  true の場合は末尾文字の未使用ビット（余剰ビット）が 0 であることも厳密に検証します。
+func IsBase64(s string, urlsafe, strict bool) bool {
+	n := len(s)
+	if n == 0 {
+		return false
+	}
+
+	limit := n
+
+	if s[n-1] == '=' {
+		// 末尾に '=' がある場合は4の倍数長が必須
+		if n%4 != 0 {
+			return false
+		}
+		pad := 1
+		if s[n-2] == '=' {
+			pad = 2
+		}
+		limit = n - pad
+		if limit == 0 {
+			return false // "====" のようにパディングのみは不正
+		}
+	} else {
+		// パディングがない場合、長さを4で割った余りが1になることは仕様上あり得ない
+		if n%4 == 1 {
+			return false
+		}
+	}
+
+	c62, c63 := byte('+'), byte('/')
+	if urlsafe {
+		c62, c63 = '-', '_'
+	}
+
+	// 1. 全有効文字の妥当性チェック（途中に '=' が紛れていればここで弾かれる）
+	for i := 0; i < limit; i++ {
+		if base64Index(s[i], c62, c63) == 0xff {
+			return false
+		}
+	}
+
+	// 2. Strictモード: 末尾文字の未使用ビット（余剰ビット）が 0 か検証
+	if strict {
+		switch limit % 4 {
+		case 2:
+			// 1バイト(8bit)入力時、2文字目の下位4ビット(0x0f)は0である必要がある
+			if (base64Index(s[limit-1], c62, c63) & 0x0f) != 0 {
+				return false
+			}
+		case 3:
+			// 2バイト(16bit)入力時、3文字目の下位2ビット(0x03)は0である必要がある
+			if (base64Index(s[limit-1], c62, c63) & 0x03) != 0 {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func base64Index(c, c62, c63 byte) byte {
+	switch {
+	case c >= 'A' && c <= 'Z':
+		return c - 'A'
+	case c >= 'a' && c <= 'z':
+		return c - 'a' + 26
+	case c >= '0' && c <= '9':
+		return c - '0' + 52
+	case c == c62:
+		return 62
+	case c == c63:
+		return 63
+	default:
+		return 0xff
+	}
+}

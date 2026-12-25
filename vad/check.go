@@ -288,12 +288,12 @@ func IsJSON(s string) bool {
 
 // IsBase64 checks if a string is base64 encoded.
 func IsBase64(s string) bool {
-	return rxBase64.MatchString(s)
+	return str.IsBase64Std(s)
 }
 
 // IsBase64URL checks if a string is base64 url safe encoded.
 func IsBase64URL(s string) bool {
-	return rxBase64URL.MatchString(s)
+	return str.IsBase64URL(s)
 }
 
 // IsDataURI checks if a string is base64 encoded data URI such as an image

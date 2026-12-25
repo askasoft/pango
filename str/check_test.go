@@ -1,6 +1,10 @@
 package str
 
-import "testing"
+import (
+	"encoding/base64"
+	"strings"
+	"testing"
+)
 
 func TestIsEmpty(t *testing.T) {
 	t.Parallel()
@@ -892,4 +896,105 @@ func TestHasMultibyte(t *testing.T) {
 			t.Errorf("[%d] HasMultibyte(%q) = %v, want %v", i, c.s, a, c.w)
 		}
 	}
+}
+
+func TestIsBase64(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		urlsafe bool
+		strict  bool
+		want    bool
+	}{
+		// --- 1. 正常系（パディングあり・なし両方OK） ---
+		{name: "Std with pad 1", input: "SGVsbG8=", urlsafe: false, strict: false, want: true},
+		{name: "Std with pad 2", input: "SG==", urlsafe: false, strict: false, want: true},
+		{name: "Std no pad needed", input: "SGVsbG8s", urlsafe: false, strict: false, want: true},
+		{name: "Std without pad (Raw)", input: "SGVsbG8", urlsafe: false, strict: false, want: true},
+		{name: "Std 2 chars without pad", input: "SG", urlsafe: false, strict: false, want: true},
+		{name: "URL with pad", input: "a-b_cQ==", urlsafe: true, strict: false, want: true},
+		{name: "URL without pad (Raw)", input: "a-b_cQ", urlsafe: true, strict: false, want: true},
+
+		// --- 2. 不正なパディング ---
+		{name: "Wrong pad count (length 5)", input: "SGVs=", urlsafe: false, strict: false, want: false},
+		{name: "Missing 1 pad (length 3)", input: "SG=", urlsafe: false, strict: false, want: false},
+		{name: "Too many pads (3)", input: "S===", urlsafe: false, strict: false, want: false},
+		{name: "Only pads", input: "====", urlsafe: false, strict: false, want: false},
+		{name: "Pad in middle", input: "SG=sbG8=", urlsafe: false, strict: false, want: false},
+
+		// --- 3. 空文字・長さ異常・不正文字 ---
+		{name: "Empty string", input: "", urlsafe: false, strict: false, want: false},
+		{name: "Length mod 4 == 1 (1 char)", input: "A", urlsafe: false, strict: false, want: false},
+		{name: "Length mod 4 == 1 (5 chars)", input: "YWJjZ", urlsafe: false, strict: false, want: false},
+		{name: "URL chars in Std mode", input: "a-b_cQ", urlsafe: false, strict: false, want: false},
+		{name: "Std chars in URL mode", input: "a+b/cQ", urlsafe: true, strict: false, want: false},
+		{name: "Mixed Std and URL chars", input: "a+b_cQ==", urlsafe: true, strict: false, want: false},
+		{name: "Newline included", input: "SGVs\nbG8=", urlsafe: false, strict: false, want: false},
+		{name: "Space included", input: "SGVs bG8=", urlsafe: false, strict: false, want: false},
+
+		// --- 4. Strictモード（パディングあり・なし両方で余剰ビット検証） ---
+		{name: "Strict padded 1-byte valid", input: "AQ==", urlsafe: false, strict: true, want: true},
+		{name: "Strict raw 1-byte valid", input: "AQ", urlsafe: false, strict: true, want: true},
+		{name: "Strict padded 1-byte invalid", input: "AB==", urlsafe: false, strict: true, want: false},
+		{name: "Strict raw 1-byte invalid", input: "AB", urlsafe: false, strict: true, want: false},
+		{name: "Strict padded 2-byte valid", input: "AAE=", urlsafe: false, strict: true, want: true},
+		{name: "Strict raw 2-byte invalid", input: "AAB", urlsafe: false, strict: true, want: false},
+		{name: "Non-strict raw allows trailing bit", input: "AB", urlsafe: false, strict: false, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := IsBase64(tt.input, tt.urlsafe, tt.strict)
+			if got != tt.want {
+				t.Errorf("IsBase64(%q, urlsafe=%v, strict=%v) = %v; want %v",
+					tt.input, tt.urlsafe, tt.strict, got, tt.want)
+			}
+
+			// 標準ライブラリとのクロスチェック（末尾の '=' 有無に応じて Std/Raw を自動選択）
+			if tt.input != "" && !strings.ContainsAny(tt.input, "\r\n") {
+				hasPad := strings.HasSuffix(tt.input, "=")
+				stdWant := stdLibIsBase64(tt.input, tt.urlsafe, hasPad, tt.strict)
+				if got != stdWant {
+					t.Errorf("Mismatch with stdlib for %q: got %v, stdlib %v", tt.input, got, stdWant)
+				}
+			}
+		})
+	}
+}
+
+func stdLibIsBase64(s string, urlsafe, paddedEnc, strict bool) bool {
+	var enc *base64.Encoding
+	switch {
+	case !urlsafe && paddedEnc:
+		enc = base64.StdEncoding
+	case !urlsafe && !paddedEnc:
+		enc = base64.RawStdEncoding
+	case urlsafe && paddedEnc:
+		enc = base64.URLEncoding
+	case urlsafe && !paddedEnc:
+		enc = base64.RawURLEncoding
+	}
+	if strict {
+		enc = enc.Strict()
+	}
+	_, err := enc.DecodeString(s)
+	return err == nil
+}
+
+// BenchmarkIsBase64 は標準ライブラリとの速度・メモリ比較用ベンチマークです。
+func BenchmarkIsBase64(b *testing.B) {
+	sample := strings.Repeat("SGVsbG8=", 128)
+	b.Run("IsBase64_ZeroAlloc", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = IsBase64(sample, false, true)
+		}
+	})
+	b.Run("StdLib_DecodeString", func(b *testing.B) {
+		b.ReportAllocs()
+		enc := base64.StdEncoding.Strict()
+		for i := 0; i < b.N; i++ {
+			_, _ = enc.DecodeString(sample)
+		}
+	})
 }

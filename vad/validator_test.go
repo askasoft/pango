@@ -4567,8 +4567,8 @@ func TestBase64URLValidation(t *testing.T) {
 		{"fo", "Zm8=", true},
 		// base64 without padding
 		{"foo", "Zm9v", true},
-		{"", "Zg", false},
-		{"", "Zm8", false},
+		{"f", "Zg", true},
+		{"fo", "Zm8", true},
 		// base64 URL safe encoding with invalid, special characters '+' and '/'
 		{"\x14\xfb\x9c\x03\xd9\x7e", "FPucA9l+", false},
 		{"\x14\xfb\x9c\x03\xf9\x73", "FPucA/lz", false},
@@ -4580,18 +4580,23 @@ func TestBase64URLValidation(t *testing.T) {
 		{"", "Zm 9", false},
 	}
 	for _, tc := range testCases {
+		be := base64.RawURLEncoding
+		if strings.HasSuffix(tc.encoded, "=") {
+			be = base64.URLEncoding
+		}
+
 		err := validate.Var(tc.encoded, "base64url")
 		if tc.success {
 			assertEqual(t, err, nil)
 			// make sure encoded value is decoded back to the expected value
-			d, innerErr := base64.URLEncoding.DecodeString(tc.encoded)
+			d, innerErr := be.DecodeString(tc.encoded)
 			assertEqual(t, innerErr, nil)
 			assertEqual(t, tc.decoded, string(d))
 		} else {
 			assertNotEqual(t, err, nil)
 			if len(tc.encoded) > 0 {
 				// make sure that indeed the encoded value was faulty
-				_, err := base64.URLEncoding.DecodeString(tc.encoded)
+				_, err := be.DecodeString(tc.encoded)
 				assertNotEqual(t, err, nil)
 			}
 		}
